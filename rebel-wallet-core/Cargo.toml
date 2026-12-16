@@ -9,17 +9,17 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
-bark = { package = "bark-wallet", version = "0.8.1", default-features = false, features = ["sqlite-bundled", "native", "tls-webpki-roots", "rand"] }
+bark = { package = "bark-wallet", git = "https://gitlab.com/ark-bitcoin/bark.git", tag = "bark-0.9.2", default-features = false, features = ["sqlite-bundled", "native", "tls-webpki-roots", "rand"] }
 bech32 = "0.11"
 bip39 = { version = "2", features = ["rand"] }
 bitcoin = "0.32"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
 flume = "0.11"
 futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+jiff = "1"
 lightning-invoice = "0.34"
-nostr = { version = "0.45.0-alpha.1", features = ["nip04"] }
-nostr-sdk = "0.45.0-alpha.1"
+nostr = { version = "0.45", features = ["nip04"] }
+nostr-sdk = "0.45"
 rand = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls-webpki-roots"] }
 rusqlite = { version = "0.31" }

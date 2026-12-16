@@ -101,8 +101,8 @@ pub(crate) fn activity_from_movement(
         .time
         .completed_at
         .unwrap_or(movement.time.updated_at);
-    let completed_at_unix = completed_at.timestamp().max(0) as u64;
-    let timestamp = completed_at.format("%b %-d, %-I:%M %p").to_string();
+    let completed_at_unix = completed_at.as_second().max(0) as u64;
+    let timestamp = crate::time::format_local_label(completed_at);
     let lightning_invoice = movement
         .lightning_invoice()
         .map(|invoice| invoice.to_string());
@@ -615,6 +615,7 @@ fn activity_subsystem_label(movement: &Movement) -> String {
     match normalized.as_str() {
         "lightning_send" | "lightning_receive" => "Lightning".to_string(),
         "onboard" | "offboard" | "ark" => "Ark".to_string(),
+        "htlc" => "HTLC".to_string(),
         "" => "Wallet".to_string(),
         _ => raw
             .trim()
@@ -701,7 +702,7 @@ mod tests {
         id: u32,
         amount_sat: u64,
         output_vtxos: &[u8],
-        completed_at: chrono::DateTime<chrono::Local>,
+        completed_at: jiff::Timestamp,
     ) -> Movement {
         let ark_address = ArkAddress::from_str(ARK_ADDR).unwrap();
         let mut movement = Movement::new(
@@ -780,7 +781,7 @@ mod tests {
                 name: Subsystem::ROUND.as_name().to_string(),
                 kind: RoundMovement::Refresh.to_string(),
             },
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         assert!(!is_user_visible_movement(&refresh));
 
@@ -791,7 +792,7 @@ mod tests {
                 name: "bark.arkoor".to_string(),
                 kind: "receive".to_string(),
             },
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         assert!(is_user_visible_movement(&receive));
     }
@@ -807,7 +808,7 @@ mod tests {
                 MovementId(1),
                 status,
                 &lightning_receive,
-                chrono::Local::now(),
+                jiff::Timestamp::now(),
             );
             assert!(!is_user_visible_movement(&movement));
         }
@@ -816,7 +817,7 @@ mod tests {
             MovementId(2),
             MovementStatus::Pending,
             &lightning_receive,
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         assert!(is_user_visible_movement(&pending));
 
@@ -824,7 +825,7 @@ mod tests {
             MovementId(3),
             MovementStatus::Failed,
             &lightning_receive,
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         lossy_failure.effective_balance = bitcoin::SignedAmount::from_sat(-500);
         assert!(is_user_visible_movement(&lossy_failure));
@@ -832,7 +833,7 @@ mod tests {
 
     #[test]
     fn dedupes_duplicate_ark_receive_movements_by_output_vtxos() {
-        let now = chrono::Local::now();
+        let now = jiff::Timestamp::now();
         let first = ark_receive_movement(4, 1_000, &[1, 2], now);
         let duplicate = ark_receive_movement(5, 1_000, &[2, 1], now);
 
@@ -844,11 +845,11 @@ mod tests {
 
     #[test]
     fn coalesces_adjacent_ark_receive_activity_for_same_address() {
-        let now = chrono::Local::now();
+        let now = jiff::Timestamp::now();
         let first =
             activity_from_movement(ark_receive_movement(6, 1_000, &[1], now), &[], None, None);
         let second = activity_from_movement(
-            ark_receive_movement(7, 2_500, &[2], now - chrono::Duration::seconds(30)),
+            ark_receive_movement(7, 2_500, &[2], now - jiff::SignedDuration::from_secs(30)),
             &[],
             None,
             None,
@@ -875,7 +876,7 @@ mod tests {
                 name: "bark.lightning".to_string(),
                 kind: "send".to_string(),
             },
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         movement.effective_balance = SignedAmount::from_sat(-75);
         movement.offchain_fee = Amount::from_sat(20);
@@ -902,7 +903,7 @@ mod tests {
                 name: "bark.lightning".to_string(),
                 kind: "send".to_string(),
             },
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         movement.sent_to = vec![MovementDestination::custom(
             "lnbc1invoice".to_string(),
@@ -925,7 +926,7 @@ mod tests {
                 name: "bark.arkoor".to_string(),
                 kind: "receive".to_string(),
             },
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         movement.effective_balance = SignedAmount::from_sat(1_000);
         movement.received_on = vec![MovementDestination::ark(
@@ -959,7 +960,7 @@ mod tests {
                 name: "bark.arkoor".to_string(),
                 kind: "send".to_string(),
             },
-            chrono::Local::now(),
+            jiff::Timestamp::now(),
         );
         movement.effective_balance = SignedAmount::from_sat(-1_000);
         movement.sent_to = vec![MovementDestination::ark(

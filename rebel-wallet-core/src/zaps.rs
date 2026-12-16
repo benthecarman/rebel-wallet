@@ -6,8 +6,8 @@ use anyhow::{anyhow, bail, Context};
 use bitcoin::hashes::Hash as _;
 use lightning_invoice::{Bolt11Invoice, Bolt11InvoiceDescriptionRef};
 use nostr_sdk::prelude::{
-    Alphabet, Event, EventBuilder, Filter, FinalizeEvent, JsonUtil, Keys, Kind,
-    PublicKey as NostrPublicKey, RelayUrl, SingleLetterTag, ZapRequestData,
+    Event, Filter, FinalizeEvent, Keys, Kind, PublicKey as NostrPublicKey, RelayUrl,
+    SingleLetterTag, ZapRequestData,
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -72,7 +72,7 @@ pub(crate) async fn request_zap_invoice(
         .message(comment.trim())
         .amount(amount_msat)
         .lnurl(endpoint.lnurl.clone());
-    let event = EventBuilder::public_zap_request(data).finalize(keys)?;
+    let event = data.finalize(keys)?;
     let mut callback =
         reqwest::Url::parse(&endpoint.callback).context("LNURL callback is not a valid URL")?;
     callback
@@ -171,7 +171,7 @@ pub(crate) async fn fetch_received_zap_receipts(
     let mut seen = HashSet::new();
     let filter = Filter::new()
         .kind(Kind::ZapReceipt)
-        .custom_tag(SingleLetterTag::lowercase(Alphabet::P), own_pubkey.to_hex())
+        .custom_tag(SingleLetterTag::LOWERCASE_P, own_pubkey.to_hex())
         .limit(200);
     let events = client
         .fetch_events(filter)
@@ -324,7 +324,7 @@ mod tests {
     use super::*;
     use bitcoin::hashes::{sha256, Hash};
     use lightning_invoice::{Currency, InvoiceBuilder, PaymentSecret};
-    use nostr_sdk::prelude::Tag;
+    use nostr_sdk::prelude::{EventBuilder, Tag};
     use secp256k1::{Secp256k1, SecretKey};
 
     fn test_invoice(description: &str, amount_msats: u64, use_description_hash: bool) -> String {

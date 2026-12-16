@@ -4,7 +4,9 @@ use std::sync::{mpsc, Arc};
 use anyhow::Context;
 use bark::lock_manager::memory::MemoryLockManager;
 use bark::persist::{sqlite::SqliteClient, BarkPersister};
-use bark::{Config, OpenWalletArgs, RecoveryReport, RecoveryStatus, Wallet, WalletSeed};
+use bark::{
+    AutoRefreshStrategy, Config, OpenWalletArgs, RecoveryReport, RecoveryStatus, Wallet, WalletSeed,
+};
 use bip39::Mnemonic;
 
 use crate::persistence::ServerConfig;
@@ -46,7 +48,9 @@ impl WalletRecoverySummary {
             recovered_vtxos: report.recovered().len(),
             recovered_sat: report.recovered().total_amount().to_sat(),
             accounted_vtxos: report.skipped().len() + report.exited().len(),
-            unresolved_vtxos: report.failed().len() + report.foreign().len(),
+            unresolved_vtxos: report.failed().len()
+                + report.abandoned().len()
+                + report.foreign().len(),
         }
     }
 
@@ -57,17 +61,17 @@ impl WalletRecoverySummary {
             pluralize_vtxo(self.recovered_vtxos),
             crate::state::format_sats(self.recovered_sat),
         );
+        let accounted = if self.accounted_vtxos == 0 {
+            String::new()
+        } else {
+            format!(
+                "; {} {} already spent or exited",
+                self.accounted_vtxos,
+                pluralize_vtxo(self.accounted_vtxos),
+            )
+        };
 
         if self.unresolved_vtxos > 0 {
-            let accounted = if self.accounted_vtxos == 0 {
-                String::new()
-            } else {
-                format!(
-                    "; {} {} already spent or exited",
-                    self.accounted_vtxos,
-                    pluralize_vtxo(self.accounted_vtxos),
-                )
-            };
             WalletRecoveryNotice {
                 message: format!(
                     "Wallet recovery incomplete: {recovered}{accounted}; {} {} could not be verified. Retry restore; funds may be missing.",
@@ -77,19 +81,43 @@ impl WalletRecoverySummary {
                 warning: true,
             }
         } else {
-            let accounted = if self.accounted_vtxos == 0 {
-                String::new()
-            } else {
-                format!(
-                    "; {} {} already spent or exited",
-                    self.accounted_vtxos,
-                    pluralize_vtxo(self.accounted_vtxos),
-                )
-            };
             WalletRecoveryNotice {
                 message: format!("Wallet recovery complete: {recovered}{accounted}."),
                 warning: false,
             }
+        }
+    }
+
+    fn in_progress_notice(self) -> WalletRecoveryNotice {
+        let recovered = format!(
+            "recovered {} {} ({})",
+            self.recovered_vtxos,
+            pluralize_vtxo(self.recovered_vtxos),
+            crate::state::format_sats(self.recovered_sat),
+        );
+        let accounted = if self.accounted_vtxos == 0 {
+            String::new()
+        } else {
+            format!(
+                "; {} {} already spent or exited",
+                self.accounted_vtxos,
+                pluralize_vtxo(self.accounted_vtxos),
+            )
+        };
+        let pending = if self.unresolved_vtxos == 0 {
+            String::new()
+        } else {
+            format!(
+                "; {} {} pending verification",
+                self.unresolved_vtxos,
+                pluralize_vtxo(self.unresolved_vtxos),
+            )
+        };
+        WalletRecoveryNotice {
+            message: format!(
+                "Wallet recovery in progress: {recovered}{accounted}{pending}. Recovery will resume on sync."
+            ),
+            warning: true,
         }
     }
 }
@@ -121,6 +149,9 @@ fn recovery_status_notice(status: RecoveryStatus) -> Option<WalletRecoveryNotice
     match status {
         RecoveryStatus::NotRun => None,
         RecoveryStatus::Failed(e) => Some(failed_recovery_notice(Some(&e))),
+        RecoveryStatus::InProgress(report) => {
+            Some(WalletRecoverySummary::from_report(&report).in_progress_notice())
+        }
         RecoveryStatus::Completed(report) => {
             Some(WalletRecoverySummary::from_report(&report).notice())
         }
@@ -202,6 +233,7 @@ fn bark_config(server_config: ServerConfig) -> Config {
         server_address: server_config.server_address,
         esplora_address: Some(server_config.esplora_address),
         user_agent: Some(USER_AGENT.to_string()),
+        auto_refresh_strategy: AutoRefreshStrategy::Delegated,
         ..Config::network_default(network)
     }
 }
@@ -271,7 +303,7 @@ mod tests {
     use crate::persistence::ServerConfig;
     use crate::WalletNetwork;
     use bark::persist::{sqlite::SqliteClient, BarkPersister};
-    use bark::{RecoveryStatus, WalletProperties, WalletSeed};
+    use bark::{AutoRefreshStrategy, RecoveryReport, RecoveryStatus, WalletProperties, WalletSeed};
     use bip39::Mnemonic;
 
     fn test_seed() -> WalletSeed {
@@ -337,8 +369,13 @@ mod tests {
         let mainnet = bark_config(ServerConfig::for_network(WalletNetwork::Mainnet));
         let signet = bark_config(ServerConfig::for_network(WalletNetwork::Signet));
 
-        assert_eq!(mainnet.vtxo_refresh_expiry_threshold, 144.into());
-        assert_eq!(signet.vtxo_refresh_expiry_threshold, 12.into());
+        assert_eq!(mainnet.vtxo_refresh_expiry_threshold, 216.into());
+        assert_eq!(signet.vtxo_refresh_expiry_threshold, 36.into());
+        assert_eq!(
+            mainnet.auto_refresh_strategy,
+            AutoRefreshStrategy::Delegated
+        );
+        assert_eq!(signet.auto_refresh_strategy, AutoRefreshStrategy::Delegated);
     }
 
     #[test]
@@ -391,6 +428,35 @@ mod tests {
 
         assert!(notice.message.contains("mailbox down"));
         assert!(notice.message.contains("funds may be missing"));
+        assert!(notice.warning);
+    }
+
+    #[test]
+    fn in_progress_recovery_notice_warns_and_mentions_resume_on_sync() {
+        let notice = WalletRecoverySummary {
+            recovered_vtxos: 1,
+            recovered_sat: 5_000,
+            accounted_vtxos: 1,
+            unresolved_vtxos: 2,
+        }
+        .in_progress_notice();
+
+        assert_eq!(
+            notice.message,
+            "Wallet recovery in progress: recovered 1 VTXO (5,000 sats); 1 VTXO already spent or exited; 2 VTXOs pending verification. Recovery will resume on sync."
+        );
+        assert!(notice.warning);
+    }
+
+    #[test]
+    fn in_progress_recovery_status_is_always_a_warning() {
+        let notice = recovery_status_notice(RecoveryStatus::InProgress(RecoveryReport::default()))
+            .expect("in-progress scan yields a notice");
+
+        assert_eq!(
+            notice.message,
+            "Wallet recovery in progress: recovered 0 VTXOs (0 sats). Recovery will resume on sync."
+        );
         assert!(notice.warning);
     }
 

@@ -2,8 +2,8 @@ use anyhow::Context;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use futures_util::{SinkExt, StreamExt};
 use nostr_sdk::prelude::{
-    Client as NostrClient, Event as NostrEvent, EventBuilder, FinalizeEvent, FromBech32, JsonUtil,
-    Keys, Kind, Metadata, PublicKey as NostrPublicKey, Tag, ToBech32, Url,
+    Client as NostrClient, Event as NostrEvent, EventBuilder, FinalizeEvent, FromBech32, Keys,
+    Kind, Metadata, PublicKey as NostrPublicKey, Tag, ToBech32, Url,
 };
 use reqwest::multipart;
 use serde::Deserialize;
@@ -618,7 +618,7 @@ fn is_valid_lightning_address(address: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nostr_sdk::prelude::Timestamp;
+    use nostr_sdk::prelude::{IntoEventBuilder, Timestamp};
 
     fn contact(npub: &str, name: &str, followed: bool, last_used: u64) -> Contact {
         Contact {
@@ -810,7 +810,8 @@ mod tests {
 
     fn signed_metadata_event(keys: &Keys, created_at: Timestamp) -> NostrEvent {
         let metadata = Metadata::new().name("alice").lud16("alice@example.com");
-        EventBuilder::metadata(&metadata)
+        metadata
+            .into_event_builder()
             .custom_created_at(created_at)
             .finalize(keys)
             .unwrap()

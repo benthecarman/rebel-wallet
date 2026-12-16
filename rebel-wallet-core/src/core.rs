@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::hash::Hash;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
@@ -14,7 +13,7 @@ use bark::ark::{Vtxo, VtxoPolicy};
 use bark::lightning_invoice::Bolt11Invoice;
 use bark::movement::{Movement, PaymentMethod as BarkPaymentMethod};
 use bark::persist::models::RoundStateId;
-use bark::round::{RoundFlowKind, RoundStatus};
+use bark::round::RoundStatus;
 use bark::Wallet;
 use bip39::Mnemonic;
 use bitcoin::{
@@ -23,8 +22,8 @@ use bitcoin::{
 };
 use flume::Sender;
 use nostr_sdk::prelude::{
-    nip04, Contact as NostrContact, ContactListBuilder, EventBuilder, EventBuilderTemplate, Filter,
-    FinalizeEvent, Keys, Kind, PublicKey as NostrPublicKey, Tag, ToBech32,
+    nip04, Contact as NostrContact, ContactListBuilder, EventBuilder, Filter, FinalizeEvent, Keys,
+    Kind, PublicKey as NostrPublicKey, Tag, ToBech32,
 };
 use tokio::runtime::Runtime;
 use zeroize::Zeroizing;
@@ -48,7 +47,7 @@ use crate::profile_cache::{
     new_profile_picture_download_semaphore, open_profile_cache,
     save_own_profile_picture_remote_url, update_cached_picture,
 };
-use crate::time::{now_label, now_unix};
+use crate::time::{format_utc_datetime, now_label, now_unix};
 use crate::updates::{AppUpdate, AsyncMsg, CoreMsg, HapticFeedback, WalletSnapshot};
 use crate::wallet::WalletOpenMode;
 use crate::{
@@ -108,70 +107,6 @@ fn committed_round_balance(
         }
     }
     Some(committed_sat)
-}
-
-/// Bark's delegated maintenance without the redundant resubmission.
-///
-/// Bark keeps the inputs of a queued delegated refresh spendable until the
-/// server issues the round, so its refresh selection keeps picking them and
-/// every maintenance run would submit a fresh participation. The server drops
-/// the earlier one, which then fails locally on the next sync. Skip the
-/// scheduling step while a queued delegated participation already covers
-/// every VTXO that is due.
-async fn maintain_delegated(wallet: &Wallet) -> anyhow::Result<()> {
-    wallet.sync().await;
-    let rounds = wallet
-        .progress_pending_rounds(None)
-        .await
-        .context("pending round reconciliation failed");
-    let refresh = async {
-        if delegated_refresh_already_queued(wallet).await? {
-            return Ok(());
-        }
-        wallet
-            .maybe_schedule_maintenance_refresh_delegated()
-            .await
-            .map(|_| ())
-    }
-    .await
-    .context("delegated refresh failed");
-    match (rounds, refresh) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
-        (Err(rounds), Err(refresh)) => Err(rounds.context(format!("{refresh:#}"))),
-    }
-}
-
-async fn delegated_refresh_already_queued(wallet: &Wallet) -> anyhow::Result<bool> {
-    let due = wallet.get_vtxos_to_refresh().await?;
-    if due.is_empty() {
-        return Ok(true);
-    }
-    let queued = wallet
-        .pending_round_states()
-        .await?
-        .iter()
-        .filter(|round| round.state().flow_kind() == RoundFlowKind::DelegatedPending)
-        .flat_map(|round| {
-            round
-                .state()
-                .participation()
-                .inputs
-                .iter()
-                .map(|vtxo| vtxo.id())
-        })
-        .collect::<HashSet<_>>();
-    Ok(refresh_covered_by_queued(
-        due.iter().map(|vtxo| vtxo.id()),
-        &queued,
-    ))
-}
-
-fn refresh_covered_by_queued<T: Eq + Hash>(
-    due: impl IntoIterator<Item = T>,
-    queued: &HashSet<T>,
-) -> bool {
-    due.into_iter().all(|id| queued.contains(&id))
 }
 
 /// Blocks until the earliest spendable VTXO reaches Bark's refresh threshold.
@@ -322,6 +257,9 @@ fn lightning_details_from_vtxo(vtxo: &Vtxo<Full>) -> MovementLightningDetails {
             details.payment_hash = Some(policy.payment_hash.to_string());
         }
         VtxoPolicy::ServerHtlcRecv_v0(policy) => {
+            details.payment_hash = Some(policy.payment_hash.to_string());
+        }
+        VtxoPolicy::Htlc(policy) => {
             details.payment_hash = Some(policy.payment_hash.to_string());
         }
         VtxoPolicy::Pubkey(_) => {}
@@ -1426,7 +1364,7 @@ impl AppCore {
                             .await
                             .context("pending round reconciliation failed")?;
                     }
-                    WalletWorkKind::Maintain => maintain_delegated(&wallet).await?,
+                    WalletWorkKind::Maintain => wallet.maintenance().await?,
                 }
 
                 wallet_synced_msg(
@@ -2107,7 +2045,7 @@ impl AppCore {
             let result = async {
                 let metadata = metadata_from_state(&nostr)?;
                 let client = nostr_client().await?;
-                let event = EventBuilder::metadata(&metadata).finalize(&keys)?;
+                let event = metadata.finalize(&keys)?;
                 let out = client.send_event(&event).await?;
                 Ok::<_, anyhow::Error>(AsyncMsg::NostrPublished(format!(
                     "Published profile to {} relays.",
@@ -2242,9 +2180,7 @@ impl AppCore {
                     .filter_map(|c| public_key_from_npub_or_hex(&c.npub).ok())
                     .map(NostrContact::new)
                     .collect::<Vec<_>>();
-                let event = ContactListBuilder::new(nostr_contacts)
-                    .build()
-                    .finalize(&keys)?;
+                let event = ContactListBuilder::new(nostr_contacts).finalize(&keys)?;
                 let client = nostr_client().await?;
                 let out = client.send_event(&event).await?;
                 Ok::<_, anyhow::Error>(AsyncMsg::NostrPublished(format!(
@@ -2482,7 +2418,7 @@ impl AppCore {
                         contact_id: contact.id.clone(),
                         body,
                         inbound: event.pubkey != keys.public_key(),
-                        timestamp: event.created_at.to_human_datetime(),
+                        timestamp: format_utc_datetime(event.created_at.as_secs()),
                     });
                 }
                 messages.sort_by(|a, b| a.timestamp.cmp(&b.timestamp));
@@ -2534,7 +2470,7 @@ impl AppCore {
                     contact_id: contact.id,
                     body: message,
                     inbound: false,
-                    timestamp: event.created_at.to_human_datetime(),
+                    timestamp: format_utc_datetime(event.created_at.as_secs()),
                 }))
             }
             .await
@@ -2546,9 +2482,7 @@ impl AppCore {
 
 #[cfg(test)]
 mod tests {
-    use nostr_sdk::prelude::{
-        Alphabet, FromBech32, Keys, SecretKey as NostrSecretKey, SingleLetterTag,
-    };
+    use nostr_sdk::prelude::{FromBech32, Keys, SecretKey as NostrSecretKey, SingleLetterTag};
 
     use crate::activity::{
         best_zap_receipt_for_activity, zap_receipt_activity_assignments, zap_receipt_match_score,
@@ -2561,16 +2495,6 @@ mod tests {
     use crate::{ActivityIconKind, ActivityItem, WalletNetwork};
 
     use super::*;
-
-    #[test]
-    fn queued_delegated_refresh_covers_due_vtxos() {
-        let queued = HashSet::from([1, 2, 3]);
-
-        assert!(refresh_covered_by_queued([1, 3], &queued));
-        assert!(refresh_covered_by_queued(Vec::<i32>::new(), &queued));
-        assert!(!refresh_covered_by_queued([2, 4], &queued));
-        assert!(!refresh_covered_by_queued([5], &HashSet::new()));
-    }
 
     #[test]
     fn derives_nostr_key_from_wallet_seed_path() {
@@ -3266,8 +3190,8 @@ mod tests {
         }
         client.connect().await;
         for (label, tag) in [
-            ("raw lowercase p", SingleLetterTag::lowercase(Alphabet::P)),
-            ("raw uppercase P", SingleLetterTag::uppercase(Alphabet::P)),
+            ("raw lowercase p", SingleLetterTag::LOWERCASE_P),
+            ("raw uppercase P", SingleLetterTag::UPPERCASE_P),
         ] {
             let events = client
                 .fetch_events(
@@ -3346,6 +3270,7 @@ mod tests {
                     VtxoPolicy::ServerHtlcRecv_v0(policy) => {
                         Some(("server_htlc_recv_v0", policy.payment_hash.to_string()))
                     }
+                    VtxoPolicy::Htlc(policy) => Some(("htlc", policy.payment_hash.to_string())),
                     VtxoPolicy::Pubkey(_) => None,
                 };
                 let witness_hashes = vtxo
