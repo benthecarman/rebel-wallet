@@ -75,11 +75,12 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
 name = "ark-lib"
-version = "0.9.2"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "539f24530379499f4808d6985ce28ac84b09b15c3b345bdbbd2d2552cec74cac"
 dependencies = [
  "async-trait",
- "bark-bitcoin-ext",
+ "bark-bitcoin-ext 0.9.3",
  "bitcoin",
  "getrandom 0.3.4",
  "hex-conservative 0.3.2",
@@ -205,8 +206,22 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "bark-bitcoin-ext"
-version = "0.9.2"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "66b37e898a854bfab1f0cc74438c0209b11bea560ed8aa18f47e8b86582eb6d3"
+dependencies = [
+ "bitcoin",
+ "lazy_static",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "bark-bitcoin-ext"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "211c52b662693e527c93c85aea05d88852e45e07001c53121827879286d46cff"
 dependencies = [
  "bdk_bitcoind_rpc",
  "bdk_wallet",
@@ -221,8 +236,9 @@ dependencies = [
 
 [[package]]
 name = "bark-common"
-version = "0.9.2"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24250d6280d4ea3087edf8323706bdf58581dfdc4c8e64170d90de3d2f0a13f8"
 dependencies = [
  "anyhow",
  "serde",
@@ -231,11 +247,12 @@ dependencies = [
 
 [[package]]
 name = "bark-nwc"
-version = "0.9.2"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc53bb2b05c5c7cc1c66adf80510fdb1eb1009cd6c98696720f1362f641464b1"
 dependencies = [
  "anyhow",
- "bark-bitcoin-ext",
+ "bark-bitcoin-ext 0.9.3",
  "bitcoin",
  "futures",
  "jiff",
@@ -252,8 +269,9 @@ dependencies = [
 
 [[package]]
 name = "bark-runtime"
-version = "0.9.2"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13593a86286e00f0c5bcd4e5db6827f51c259aeb9a501fd90d7ec3ed974e0f34"
 dependencies = [
  "futures",
  "gloo-timers",
@@ -265,8 +283,9 @@ dependencies = [
 
 [[package]]
 name = "bark-server-rpc"
-version = "0.9.2"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3039affdb316c1d0185046fb67a149a5dbacb12556cf5359494a9659383d30cf"
 dependencies = [
  "ark-lib",
  "bitcoin",
@@ -283,13 +302,14 @@ dependencies = [
 
 [[package]]
 name = "bark-wallet"
-version = "0.9.2"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+version = "0.9.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d762c35af818fb7dfe3cd7d30b2019da9d6c456d0cce8c5853b13a356a2680a2"
 dependencies = [
  "anyhow",
  "ark-lib",
  "async-trait",
- "bark-bitcoin-ext",
+ "bark-bitcoin-ext 0.9.3",
  "bark-common",
  "bark-nwc",
  "bark-runtime",
@@ -462,8 +482,10 @@ checksum = "efbd3e1070bbdf4cd88a75264e18e8a26f7cb5c6949eadf0ceb85fb159cf08f8"
 [[package]]
 name = "bip321"
 version = "0.4.0"
-source = "git+https://gitlab.com/ark-bitcoin/bark.git?tag=bark-0.9.2#b4eecb2b7c8e40b052b1630d41d1b310b41a347a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f271e8045de1a54f03466b260a59633b902f3f3dc98967c5eaca2dac40b79e5"
 dependencies = [
+ "bark-bitcoin-ext 0.5.0",
  "bitcoin",
  "lightning",
  "lightning-invoice",
